@@ -323,8 +323,9 @@ type storeKeyFuncs struct {
 }
 
 func defaultStoreKeyFuncs(prefix string, isNamespaced bool) storeKeyFuncs {
+	var keyFuncs storeKeyFuncs
 	if isNamespaced {
-		return newStoreKeyFuncs(
+		keyFuncs = newStoreKeyFuncs(
 			isNamespaced,
 			func(ctx context.Context) string {
 				return NamespaceKeyRootFunc(ctx, prefix)
@@ -333,17 +334,29 @@ func defaultStoreKeyFuncs(prefix string, isNamespaced bool) storeKeyFuncs {
 				return NamespaceKeyFunc(ctx, prefix, name)
 			},
 		)
+	} else {
+		keyFuncs = newStoreKeyFuncs(
+			isNamespaced,
+			func(ctx context.Context) string {
+				return NoNamespaceKeyRootFunc(ctx, prefix)
+			},
+			func(ctx context.Context, name string) (string, error) {
+				return NoNamespaceKeyFunc(ctx, prefix, name)
+			},
+		)
 	}
 
-	return newStoreKeyFuncs(
-		isNamespaced,
-		func(ctx context.Context) string {
-			return NoNamespaceKeyRootFunc(ctx, prefix)
-		},
-		func(ctx context.Context, name string) (string, error) {
-			return NoNamespaceKeyFunc(ctx, prefix, name)
-		},
-	)
+	keyFuncs.cacheKeyFunc = func(ctx context.Context, obj runtime.Object) (string, error) {
+		accessor, err := meta.Accessor(obj)
+		if err != nil {
+			return "", err
+		}
+		if namespace := accessor.GetNamespace(); namespace != "" {
+			return NamespaceKeyFunc(genericapirequest.WithNamespace(ctx, namespace), prefix, accessor.GetName())
+		}
+		return NoNamespaceKeyFunc(ctx, prefix, accessor.GetName())
+	}
+	return keyFuncs
 }
 
 func newStoreKeyFuncs(
