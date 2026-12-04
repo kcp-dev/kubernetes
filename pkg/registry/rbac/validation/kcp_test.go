@@ -413,6 +413,26 @@ func TestAppliesToUserWithWarrantsAndScopes(t *testing.T) {
 			sub:  rbacv1.Subject{Kind: "Group", Name: "system:authenticated"},
 			want: true,
 		},
+		{
+			name: "subtree group of an org applies to a user from an account nested below it",
+			user: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				"authentication.kcp.io/cluster-ancestors": {"team", "org", "root"},
+			}},
+			sub:  rbacv1.Subject{Kind: "Group", Name: "system:cluster-subtree:org"},
+			want: true,
+		},
+		{
+			name: "subtree group of an org does not apply to a user from an account in another org",
+			user: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				"authentication.kcp.io/cluster-ancestors": {"team", "other-org", "root"},
+			}},
+			sub:  rbacv1.Subject{Kind: "Group", Name: "system:cluster-subtree:org"},
+			want: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -470,6 +490,75 @@ func TestEffectiveGroups(t *testing.T) {
 				WarrantExtraKey: {`{"user":"warrant","groups":["c","d"],"extra":{"authorization.kcp.io/warrant":["{\"user\":\"warrant2\",\"groups\":[\"e\",\"f\"]}"]}}`},
 			}},
 			want: sets.New("a", "b", "c", "d", "e", "f"),
+		},
+		"out of scope user with ancestors gets subtree groups for its own cluster and every ancestor": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated, "a"}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				"authentication.kcp.io/cluster-ancestors": {"org", "root"},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account", "system:cluster-subtree:org", "system:cluster-subtree:root"),
+		},
+		"out of scope user without ancestors gets a subtree group for its own cluster only": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated, "a"}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account"),
+		},
+		"out of scope user skips empty ancestor values": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				"authentication.kcp.io/cluster-ancestors": {"", "org"},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account", "system:cluster-subtree:org"),
+		},
+		"in scope user with ancestors gets no subtree groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated, "a"}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:root:ws"},
+				ClusterExtraKey: {"root:ws"},
+				"authentication.kcp.io/cluster-ancestors": {"root"},
+			}},
+			want: sets.New(user.AllAuthenticated, "a"),
+		},
+		"out of scope user named after another cluster than its scope gets no ancestor groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"other"},
+				"authentication.kcp.io/cluster-ancestors": {"org", "root"},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account"),
+		},
+		"out of scope user with two cluster names gets no ancestor groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account", "account"},
+				"authentication.kcp.io/cluster-ancestors": {"org", "root"},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account"),
+		},
+		"out of scope warrant with ancestors gives no ancestor groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{user.AllAuthenticated}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				WarrantExtraKey: {`{"user":"warrant","groups":["system:authenticated"],"extra":{"authentication.kcp.io/scopes":["cluster:account"],"authentication.kcp.io/cluster-name":["account"],"authentication.kcp.io/cluster-ancestors":["org","root"]}}`},
+			}},
+			want: sets.New(user.AllAuthenticated, "system:cluster:account", "system:cluster-subtree:account"),
+		},
+		"in scope warrant with ancestors gets no subtree groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{"a"}, Extra: map[string][]string{
+				WarrantExtraKey: {`{"user":"warrant","groups":["c"],"extra":{"authentication.kcp.io/scopes":["cluster:root:ws"],"authentication.kcp.io/cluster-name":["root:ws"],"authentication.kcp.io/cluster-ancestors":["org","root"]}}`},
+			}},
+			want: sets.New("a", "c", "system:cluster:root:ws"),
+		},
+		"out of scope unauthenticated user with ancestors gets no subtree groups": {
+			u: &user.DefaultInfo{Name: "user-a", Groups: []string{"a"}, Extra: map[string][]string{
+				ScopeExtraKey:   {"cluster:account"},
+				ClusterExtraKey: {"account"},
+				"authentication.kcp.io/cluster-ancestors": {"org", "root"},
+			}},
+			want: sets.New(user.AllUnauthenticated),
 		},
 	}
 	for name, tt := range tests {

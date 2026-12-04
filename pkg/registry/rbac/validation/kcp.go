@@ -37,8 +37,16 @@ const (
 	// the origin cluster of the user.
 	ClusterExtraKey = "authentication.kcp.io/cluster-name"
 
+	// ClusterAncestorsExtraKey is the key used in a user's "extra" to specify
+	// the ancestors of the origin cluster of the user, parent first.
+	ClusterAncestorsExtraKey = "authentication.kcp.io/cluster-ancestors"
+
 	// ClusterPrefix is the prefix for cluster scopes.
 	clusterPrefix = "cluster:"
+
+	// clusterSubtreeGroupPrefix is the prefix for the groups of a user
+	// whose origin cluster is the named cluster or below it.
+	clusterSubtreeGroupPrefix = "system:cluster-subtree:"
 )
 
 // Warrant is serialized into the user's "extra" field authorization.kcp.io/warrant
@@ -207,8 +215,11 @@ func EffectiveUsers(clusterName logicalcluster.Name, u user.Info) []user.Info {
 		for _, g := range EffectiveScopes(u.GetExtra()[ScopeExtraKey]) {
 			if strings.HasPrefix(g, clusterPrefix) {
 				authed.Groups = append(authed.Groups, "system:"+g)
+				authed.Groups = append(authed.Groups, clusterSubtreeGroupPrefix+strings.TrimPrefix(g, clusterPrefix))
 			}
 		}
+		// Never from a warrant: it keeps any extras its creator put on it.
+		authed.Groups = append(authed.Groups, ancestorGroups(u)...)
 		ret = append(ret, authed)
 	}
 	if wantUnauthenticated {
@@ -216,6 +227,27 @@ func EffectiveUsers(clusterName logicalcluster.Name, u user.Info) []user.Info {
 	}
 
 	return ret
+}
+
+// ancestorGroups returns a subtree group for every ancestor of the user's
+// origin cluster, if the user is scoped to that cluster.
+func ancestorGroups(u user.Info) []string {
+	clusters := u.GetExtra()[ClusterExtraKey]
+	if len(clusters) != 1 {
+		return nil
+	}
+	if !slices.Contains(EffectiveScopes(u.GetExtra()[ScopeExtraKey]), clusterPrefix+clusters[0]) {
+		return nil
+	}
+
+	var groups []string
+	for _, a := range u.GetExtra()[ClusterAncestorsExtraKey] {
+		if a == "" {
+			continue
+		}
+		groups = append(groups, clusterSubtreeGroupPrefix+a)
+	}
+	return groups
 }
 
 // IsServiceAccount returns true if the user is a service account.
