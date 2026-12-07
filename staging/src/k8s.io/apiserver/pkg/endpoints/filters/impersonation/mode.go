@@ -98,7 +98,7 @@ type associatedNodeImpersonationCheck struct {
 	mode impersonationMode
 }
 
-func (a *associatedNodeImpersonationCheck) check(ctx context.Context, _ *impersonationCacheKey, wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (*impersonatedUserInfo, error) {
+func (a *associatedNodeImpersonationCheck) check(ctx context.Context, inputKey *impersonationCacheKey, wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (*impersonatedUserInfo, error) {
 	wantedNodeName := wantedUser.Name
 	// ignore the input cache key because the cache semantics for associated-node require custom logic.
 	// we know that by the time this key is used, the filter has already verified that the requestor is
@@ -107,7 +107,8 @@ func (a *associatedNodeImpersonationCheck) check(ctx context.Context, _ *imperso
 	// we wrap the attributes so that we can drop the requestor service account's extra values.
 	// this results in the cache key being the same for the same service account across all nodes.
 	// this is only safe because of the aforementioned filter running before the cache lookup happens.
-	key := &impersonationCacheKey{wantedUser: &user.DefaultInfo{Name: "system:node:*"}, attributes: &associatedNodeImpersonationAttributes{Attributes: attributes}}
+	// kcp: keep the logical cluster from the input key, see impersonationCacheKey.cluster.
+	key := &impersonationCacheKey{cluster: inputKey.cluster, wantedUser: &user.DefaultInfo{Name: "system:node:*"}, attributes: &associatedNodeImpersonationAttributes{Attributes: attributes}}
 	impersonatedNodeWithMaybeIncorrectUsername, err := a.mode.check(ctx, key, wantedUser, attributes)
 	if err != nil || impersonatedNodeWithMaybeIncorrectUsername == nil {
 		return nil, err
