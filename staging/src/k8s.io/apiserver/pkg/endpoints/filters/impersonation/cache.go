@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/utils/lru"
 )
 
@@ -153,6 +154,13 @@ var _ user.Info = (interface {
 // See impersonationCache details above for the semantics around skipAttributes.
 // Note that the same impersonationCacheKey can be used with any value for skipAttributes.
 type impersonationCacheKey struct {
+	// kcp: the logical cluster of the request. Authorization in kcp is per
+	// logical cluster, while the request path and attributes are not, so an
+	// impersonation decision is only valid for the cluster it was made in.
+	// Without this, a decision cached in a cluster where the requestor may
+	// impersonate would be reused in any other cluster.
+	cluster *request.Cluster
+
 	wantedUser *user.DefaultInfo
 	attributes authorizer.Attributes
 
@@ -175,7 +183,7 @@ func (k *impersonationCacheKey) keyWithAttributes() (string, error) {
 		return k.keyAttr, k.errAttr
 	}
 
-	k.keyAttr, k.errAttr = buildKey(k.wantedUser, k.attributes)
+	k.keyAttr, k.errAttr = buildClusterKey(k.cluster, k.wantedUser, k.attributes)
 	return k.keyAttr, k.errAttr
 }
 
@@ -188,13 +196,21 @@ func (k *impersonationCacheKey) keyWithoutAttributes() (string, error) {
 	requestor := k.attributes.GetUser()
 	attributes := authorizer.AttributesRecord{User: requestor}
 
-	k.keyUser, k.errUser = buildKey(k.wantedUser, attributes)
+	k.keyUser, k.errUser = buildClusterKey(k.cluster, k.wantedUser, attributes)
 	return k.keyUser, k.errUser
 }
 
 // buildKey creates a hashed string key based on the inputs that is namespaced to the requestor.
 // A cryptographically secure hash is used to minimize the chance of collisions.
 func buildKey(wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (string, error) {
+	return buildClusterKey(nil, wantedUser, attributes)
+}
+
+// buildClusterKey is buildKey bound to a kcp logical cluster. A nil cluster yields
+// exactly the upstream key. Otherwise the cluster is appended as a final
+// length-prefixed section, so a key for one cluster can never equal the key for
+// another cluster, or a key without a cluster.
+func buildClusterKey(cluster *request.Cluster, wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (string, error) {
 	fieldSelector, err := attributes.GetFieldSelector()
 	if err != nil {
 		return "", err // if we do not fully understand the attributes, just skip caching altogether
@@ -244,6 +260,14 @@ func buildKey(wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (s
 			b.addString(req.String())
 		}
 	})
+
+	if cluster != nil {
+		b.addLengthPrefixed(func(b *cacheKeyBuilder) {
+			b.
+				addString(cluster.Name.String()).
+				addBool(cluster.Wildcard)
+		})
+	}
 
 	return b.build(), nil
 }

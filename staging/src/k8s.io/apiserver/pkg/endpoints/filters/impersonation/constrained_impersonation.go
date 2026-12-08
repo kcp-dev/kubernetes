@@ -234,7 +234,7 @@ func newImpersonationModesTracker(a authorizer.Authorizer) *impersonationModesTr
 
 func (t *impersonationModesTracker) getImpersonatedUser(ctx context.Context, wantedUser *user.DefaultInfo, attributes authorizer.Attributes) (*impersonatedUserInfo, error) {
 	// share a single cache key across all modes so that we only lazily build it once
-	key := &impersonationCacheKey{wantedUser: wantedUser, attributes: attributes}
+	key := &impersonationCacheKey{cluster: request.ClusterFrom(ctx), wantedUser: wantedUser, attributes: attributes}
 	var firstErr error
 
 	// try the last successful mode first to reduce the amortized cost of impersonation
