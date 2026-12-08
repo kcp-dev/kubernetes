@@ -11,15 +11,12 @@ require (
 	github.com/stretchr/testify v1.11.1
 	golang.org/x/sys v0.46.0
 	k8s.io/klog/v2 v2.140.0
-	k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2
+	k8s.io/utils v0.0.0-20260319190234-28399d86e0b5
 )
 
 require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
-	github.com/kcp-dev/apimachinery/v2 v2.31.2-0.20260505083940-abda469632ba
-	github.com/kcp-dev/client-go v0.28.1-0.20260511140521-487de9552c40
-	github.com/kcp-dev/logicalcluster/v3 v3.0.5
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect

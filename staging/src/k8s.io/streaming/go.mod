@@ -11,12 +11,7 @@ require (
 	github.com/moby/spdystream v0.5.1
 	golang.org/x/net v0.56.0
 	k8s.io/klog/v2 v2.140.0
-	k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2
+	k8s.io/utils v0.0.0-20260319190234-28399d86e0b5
 )
 
-require (
-	github.com/go-logr/logr v1.4.3 // indirect
-	github.com/kcp-dev/apimachinery/v2 v2.31.2-0.20260505083940-abda469632ba
-	github.com/kcp-dev/client-go v0.28.1-0.20260511140521-487de9552c40
-	github.com/kcp-dev/logicalcluster/v3 v3.0.5
-)
+require github.com/go-logr/logr v1.4.3 // indirect
